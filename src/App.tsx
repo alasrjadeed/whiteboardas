@@ -135,9 +135,21 @@ function AppContent() {
       });
     });
 
-    newSocket.on('student-update', ({ id, lines }: { id: string, lines: any[] }) => {
-      console.log('📝 Student update from:', id);
-      setStudents(prev => ({ ...prev, [id]: { ...prev[id], lines } }));
+    newSocket.on('student-update', ({ id, lines, lastActive }: { id: string, lines: any[], lastActive?: string }) => {
+      console.log('📝 Student update from:', id, 'lines:', lines.length);
+      setStudents(prev => {
+        const updated = { 
+          ...prev, 
+          [id]: { 
+            ...(prev[id] || {}),  // ✅ Prevent crash if student not in state yet
+            id,
+            lines,
+            lastActive: lastActive || new Date().toISOString()
+          } 
+        };
+        console.log('📊 Updated students:', Object.keys(updated).length, 'students');
+        return updated;
+      });
     });
 
     newSocket.on('student-left', (id: string) => {

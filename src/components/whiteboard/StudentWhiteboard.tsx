@@ -129,10 +129,8 @@ export const StudentWhiteboard: React.FC<StudentWhiteboardProps> = ({
     
     // Sync to server
     if (socket) {
-      socket.emit('student-board-update', {
+      socket.emit('draw', {
         roomId,
-        studentId,
-        studentName,
         lines
       });
     }
