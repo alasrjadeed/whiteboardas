@@ -58,6 +58,8 @@ export const VideoChat: React.FC<VideoChatProps> = ({
   }, [isVideoOn, isAudioOn]);
 
   useEffect(() => {
+    if (!socket) return;
+
     socket.on('signal', ({ from, signal }: { from: string, signal: any }) => {
       if (peersRef.current[from]) {
         peersRef.current[from].signal(signal);
@@ -87,7 +89,7 @@ export const VideoChat: React.FC<VideoChatProps> = ({
 
     socket.on('user-ready-for-video', ({ userId: remoteUserId }: { userId: string }) => {
       if (remoteUserId === socket.id) return;
-      
+
       // We are the initiator for users who just became ready
       const peer = new Peer({
         initiator: true,
@@ -126,7 +128,7 @@ export const VideoChat: React.FC<VideoChatProps> = ({
       socket.off('user-ready-for-video');
       socket.off('user-disconnected');
     };
-  }, [stream, roomPeers]);
+  }, [socket, stream, roomPeers, roomId]);
 
   const toggleVideo = () => setIsVideoOn(!isVideoOn);
   const toggleAudio = () => setIsAudioOn(!isAudioOn);
@@ -143,7 +145,7 @@ export const VideoChat: React.FC<VideoChatProps> = ({
         
         // Send screen stream to peers
         Object.values(peersRef.current).forEach(peer => {
-          const sender = peer._pc?.getSenders()?.find(s => s.track?.kind === 'video');
+          const sender = (peer as any)._pc?.getSenders()?.find((s: any) => s.track?.kind === 'video');
           if (sender) {
             sender.replaceTrack(screen.getVideoTracks()[0]);
           }
@@ -169,7 +171,7 @@ export const VideoChat: React.FC<VideoChatProps> = ({
       // Switch back to camera
       if (stream) {
         Object.values(peersRef.current).forEach(peer => {
-          const sender = peer._pc?.getSenders()?.find(s => s.track?.kind === 'video');
+          const sender = (peer as any)._pc?.getSenders()?.find((s: any) => s.track?.kind === 'video');
           if (sender) {
             sender.replaceTrack(stream.getVideoTracks()[0]);
           }

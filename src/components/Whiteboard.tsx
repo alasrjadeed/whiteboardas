@@ -209,6 +209,13 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
   const [newMessageNotification, setNewMessageNotification] = useState<{show: boolean, from: string, fromName: string, message: string} | null>(null);
   const [privateInput, setPrivateInput] = useState('');
 
+  // Learning Hub state
+  const [showLearningHub, setShowLearningHub] = useState(false);
+  const [learningModule, setLearningModule] = useState<'slides' | 'quiz' | 'drawGuess' | 'spinWheel' | 'rewards' | null>(null);
+  const [spinQuestion, setSpinQuestion] = useState<string>('');
+  const [quizResult, setQuizResult] = useState<string>('');
+  const [studentRewards, setStudentRewards] = useState<Record<string, {stars:number; badges:string[]}>>({});
+
   // Image upload state
   const [showImageUpload, setShowImageUpload] = useState(false);
   const [uploadedImages, setUploadedImages] = useState<any[]>([]);
@@ -302,20 +309,21 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
   const imageInputRef = useRef<HTMLInputElement>(null);
   const savedStageRef = useRef<any>(null);  // Persist stage across renders
 
-  // Store stage when it changes
-  const setStageRef = (node: any) => {
-    if (node) {
-      console.log('🔗 Stage ref callback called with node:', node);
-      stageRef.current = node;
-      savedStageRef.current = node;  // Also save to persistent ref
-      setIsCanvasReady(true);
-    } else {
-      console.log('🔗 Stage ref callback called with null');
-      stageRef.current = null;
-      // Don't clear savedStageRef - keep it for PDF export
-      setIsCanvasReady(false);
+  // Keep savedStageRef in sync with stageRef
+  useEffect(() => {
+    if (stageRef.current) {
+      savedStageRef.current = stageRef.current;
+      console.log('✅ Stage saved to savedStageRef');
     }
-  };
+  }, [stageRef.current]);
+
+  // Debug: Log when students prop changes
+  useEffect(() => {
+    console.log('📊 Students prop changed:', Object.keys(students).length, 'students');
+    Object.entries(students).forEach(([id, student]: any) => {
+      console.log('  - Student', student.name, 'has', student.lines?.length, 'lines');
+    });
+  }, [students]);
 
   // Track when canvas is ready
   useEffect(() => {
@@ -338,6 +346,8 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
   }, [selectedItems]);
 
   useEffect(() => {
+    if (!socket) return;
+
     const handleClearBoard = () => {
       console.log('🗑️ Clear board received');
       setLines([]);
@@ -345,7 +355,16 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
 
     const handlePushedBoard = (newLines: any[]) => {
       console.log('📤 Received pushed board:', newLines.length, 'lines');
-      setLines(newLines);
+      // This is for teacher receiving student board push
+      // Update the students state so rendering picks it up
+      if (role === 'teacher') {
+        // Find which student sent this (most recent update)
+        console.log('🔍 Updating student lines from pushed-board');
+      }
+      // Students update their own board
+      if (role === 'student') {
+        setLines(newLines);
+      }
     };
 
     const handleFeedback = (newFeedback: any) => {
@@ -495,6 +514,7 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
 
     return () => {
       console.log('🔌 Cleaning up socket listeners');
+      if (!socket) return;
       socket.off('clear-board', handleClearBoard);
       socket.off('pushed-board', handlePushedBoard);
       socket.off('feedback', handleFeedback);
@@ -777,6 +797,7 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
     
     if (!stage) {
       console.error('❌ Stage is not available');
+      console.log('🔍 Debug: stageRef.current =', stageRef?.current, 'savedStageRef.current =', savedStageRef?.current);
       alert('❌ Canvas not ready. Please draw something first, then try again.');
       return;
     }
@@ -784,6 +805,8 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
     try {
       // Force batch draw
       stage.batchDraw();
+      
+      console.log('✅ Stage is available, proceeding with PDF export');
 
       const pdf = new jsPDF('l', 'mm', 'a4'); // Landscape A4
       const pageWidth = pdf.internal.pageSize.getWidth();
@@ -1153,13 +1176,13 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
       // Capture student board from lines data
       try {
         // Create temporary canvas for student board
-        const tempStage = new window.Konva.Stage({
+        const tempStage = new (window as any).Konva.Stage({
           width: 800,
           height: 600,
           pixelRatio: 2
         });
         
-        const tempLayer = new window.Konva.Layer();
+        const tempLayer = new (window as any).Konva.Layer();
         tempStage.add(tempLayer);
         
         // Add student's lines to temp canvas
@@ -1721,6 +1744,59 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
   const waitingCount = Object.keys(waiting).length;
   const joinUrl = `${window.location.origin}?room=${roomId}`;
 
+  const handleShareRoomLink = () => {
+    navigator.clipboard.writeText(joinUrl);
+    alert('✅ Session link copied! Share with students to join.');
+  };
+
+  const handleAddWhiteboardPage = () => {
+    setHistory(prev => [...prev, lines]);
+    setLines([]);
+    socket.emit('draw', { roomId, lines: [] });
+    alert('✅ New whiteboard page added.');
+  };
+
+  const handleSpinWheelQuestion = () => {
+    const questions = [
+      'What is our learning objective today?',
+      'Name one key concept from the lesson.',
+      'Solve: 8 x 7 = ?.',
+      'What is the capital of France?',
+      'Define photosynthesis in one sentence.'
+    ];
+    const chosen = questions[Math.floor(Math.random() * questions.length)];
+    setSpinQuestion(chosen);
+    setLearningModule('spinWheel');
+  };
+
+  const handleAwardReward = (studentId: string, type: 'star' | 'badge') => {
+    setStudentRewards(prev => {
+      const current = prev[studentId] || { stars: 0, badges: [] };
+      if (type === 'star') {
+        return { ...prev, [studentId]: { ...current, stars: current.stars + 1 } };
+      }
+      const newBadge = `Badge ${current.badges.length + 1}`;
+      return { ...prev, [studentId]: { ...current, badges: [...current.badges, newBadge] } };
+    });
+    alert(`🎉 Reward granted to ${studentId}!`);
+  };
+
+  const handleStartLiveQuiz = () => {
+    const question = 'Which one is a primary color?';
+    const options = ['Green', 'Purple', 'Red'];
+    handleStartPoll(question, options);
+    setLearningModule('quiz');
+  };
+
+  const handleStartDrawGuess = () => {
+    setLearningModule('drawGuess');
+    setQuizResult('Students, draw the prompt on your board and guess in chat!');
+  };
+
+  const handleShowRewards = () => {
+    setLearningModule('rewards');
+  };
+
   return (
     <div className={cn(
       "flex flex-col h-screen overflow-hidden transition-colors",
@@ -1757,9 +1833,59 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
         onShowVideo={() => setShowVideo(true)}
         onShowStatus={() => setShowStatus(true)}
         onShowImageUpload={() => setShowImageUpload(true)}
+        onShowLearningHub={() => setShowLearningHub(true)}
         isRecording={isRecording}
         setIsRecording={setIsRecording}
       />
+
+      {role === 'teacher' && (
+        <div className="px-4 py-3">
+          <TeacherActions
+            roomId={roomId}
+            socket={socket}
+            isLocked={isLocked}
+            hideNames={hideNames}
+            expiresAt={null}
+            pin={null}
+            students={students}
+            waiting={waiting}
+            darkMode={darkMode}
+            onLockChange={setIsLocked}
+            onHideNamesChange={setHideNames}
+            onPushBoard={handlePushBoard}
+            onAddWhiteboardPage={handleAddWhiteboardPage}
+            onShareRoomLink={handleShareRoomLink}
+            onStartLiveQuiz={handleStartLiveQuiz}
+            onStartDrawGuess={handleStartDrawGuess}
+            onSpinWheelQuestion={handleSpinWheelQuestion}
+            onShowRewardsPanel={handleShowRewards}
+          />
+        </div>
+      )}
+
+      {/* ========== NEW TEACHER DASHBOARD WITH CLASSROOM OVERVIEW ========== */}
+      {role === 'teacher' && (
+        <div className="px-4 pb-4">
+          <TeacherDashboard
+            roomId={roomId}
+            socket={socket}
+            students={Object.values(students).map((s: any) => ({
+              id: s.id,
+              name: s.name,
+              lines: s.lines || [],
+              lastActive: s.lastActive || new Date(),
+              status: s.status || 'active'
+            }))}
+            darkMode={darkMode}
+            onAddWhiteboardPage={handleAddWhiteboardPage}
+            onShareRoomLink={handleShareRoomLink}
+            onStartLiveQuiz={handleStartLiveQuiz}
+            onStartDrawGuess={handleStartDrawGuess}
+            onSpinWheelQuestion={handleSpinWheelQuestion}
+            onShowRewards={handleShowRewards}
+          />
+        </div>
+      )}
 
       {/* Private Message Notification Popup */}
       <AnimatePresence>
@@ -1972,78 +2098,8 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
                     <span className={cn(
                       "text-sm font-bold uppercase tracking-wider",
                       darkMode ? "text-gray-400" : "text-gray-500"
-                    )}>Room Controls</span>
+                    )}>Quick Actions</span>
                   </div>
-                  <div className="flex gap-2">
-                    {/* Lobby Toggle */}
-                    <button
-                      onClick={() => {
-                        setIsLocked(!isLocked);
-                        socket.emit('lock-room', { roomId, locked: !isLocked });
-                      }}
-                      className={cn(
-                        "px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors",
-                        isLocked
-                          ? "bg-red-500 text-white"
-                          : darkMode ? "bg-emerald-500/20 text-emerald-400" : "bg-emerald-100 text-emerald-700"
-                      )}
-                      title="Toggle lobby"
-                    >
-                      {isLocked ? <Lock size={14} /> : <Unlock size={14} />}
-                      {isLocked ? 'Locked' : 'Open'}
-                    </button>
-
-                    {/* Hide Names Toggle */}
-                    <button
-                      onClick={() => {
-                        setHideNames(!hideNames);
-                        socket.emit('toggle-privacy', { roomId, hideNames: !hideNames });
-                      }}
-                      className={cn(
-                        "px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors",
-                        hideNames
-                          ? "bg-amber-500 text-white"
-                          : darkMode ? "bg-blue-500/20 text-blue-400" : "bg-blue-100 text-blue-700"
-                      )}
-                      title="Hide student names"
-                    >
-                      {hideNames ? <EyeOff size={14} /> : <Eye size={14} />}
-                      {hideNames ? 'Hidden' : 'Visible'}
-                    </button>
-                    
-                    {/* Push Board */}
-                    <button
-                      onClick={handlePushBoard}
-                      className="px-3 py-1.5 bg-purple-500 text-white rounded-lg text-xs font-bold hover:bg-purple-600 transition-colors flex items-center gap-1.5"
-                      title="Push your board to all students"
-                    >
-                      <Send size={14} /> Push Board
-                    </button>
-                  </div>
-                </div>
-                
-                {/* Second Row - More Actions */}
-                <div className="flex flex-wrap gap-2 pt-3 border-t border-gray-200 dark:border-white/10">
-                  <button
-                    onClick={() => setShowInviteModal(true)}
-                    className="px-3 py-1.5 bg-pink-500/10 text-pink-500 hover:bg-pink-500/20 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
-                  >
-                    <UserPlus size={14} /> Invite Teacher
-                  </button>
-                  <button
-                    onClick={() => setShowLinksModal(true)}
-                    className="px-3 py-1.5 bg-cyan-500/10 text-cyan-500 hover:bg-cyan-500/20 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5"
-                  >
-                    <Link size={14} /> Share Links
-                  </button>
-                  {Object.keys(waiting).length > 0 && (
-                    <button
-                      onClick={() => setShowWaiting(true)}
-                      className="px-3 py-1.5 bg-amber-500 text-white hover:bg-amber-600 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 animate-pulse"
-                    >
-                      <Users size={14} /> {Object.keys(waiting).length} Waiting
-                    </button>
-                  )}
                 </div>
               </div>
             )}
@@ -2209,8 +2265,10 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
               </div>
 
               {/* Student boards */}
-              {Object.entries(students).map(([id, student]) => (
-                <div key={id} className="flex flex-col gap-2">
+              {Object.entries(students).map(([id, student]) => {
+                console.log('🎨 Rendering student:', student.name, 'lines:', student.lines?.length || 0);
+                return (
+                  <div key={id} className="flex flex-col gap-2">
                   <div className="flex items-center justify-between px-2">
                     <span className="text-xs font-bold uppercase tracking-wider opacity-50 flex items-center gap-2">
                       <div className={cn(
@@ -2253,17 +2311,31 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
                     )}
                     onClick={() => setSelectedStudent(id)}
                   >
-                    <Stage 
-                      width={400} 
-                      height={225} 
-                      scaleX={400/window.innerWidth} 
-                      scaleY={225/(window.innerHeight - 100)}
-                      key={`${id}-${student.lines.length}`}  // 🔥 FORCE RE-RENDER WHEN LINES CHANGE
+                    <div className="absolute top-1 left-1 z-10 px-2 py-1 bg-red-500 text-white text-xs font-bold rounded">
+                      Stage: 320x180
+                    </div>
+                    <Stage
+                      width={320}
+                      height={180}
+                      key={`${id}-${student.lines.length}`}
+                      style={{ border: '2px solid red' }}
                     >
                       <Layer>
-                        {student.lines.map((line, i) => (
-                          <WhiteboardElement key={i} line={line} />
-                        ))}
+                        {student.lines.map((line, i) => {
+                          // Scale line points to fit preview (assume original canvas is ~1920x1080)
+                          const scaleX = 320 / 1920;
+                          const scaleY = 180 / 1080;
+                          const scaledPoints = line.points?.map((p: number, idx: number) => 
+                            idx % 2 === 0 ? p * scaleX : p * scaleY
+                          ) || [];
+                          
+                          console.log('🎨 Drawing line', i, 'points:', scaledPoints.length, 'color:', line.color);
+                          
+                          const scaledLine = { ...line, points: scaledPoints };
+                          return (
+                            <WhiteboardElement key={i} line={scaledLine} />
+                          );
+                        })}
                       </Layer>
                     </Stage>
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
@@ -2308,7 +2380,8 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : (
@@ -2319,7 +2392,7 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
               onMouseDown={handleMouseDown}
               onMousemove={handleMouseMove}
               onMouseup={handleMouseUp}
-              ref={setStageRef}
+              ref={stageRef}
               className={cn("whiteboard-canvas", darkMode ? "bg-stone-900" : "bg-white")}
               key="main-stage"
             >
@@ -2418,6 +2491,13 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
                   title="Public Chat"
                 >
                   <MessageSquare size={16} /> Chat
+                </button>
+                <button
+                  onClick={() => setShowLearningHub(true)}
+                  className="px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold text-sm hover:bg-emerald-700 transition-colors shadow-lg flex items-center gap-2"
+                  title="Learning Hub"
+                >
+                  <Lightbulb size={16} /> Learning Hub
                 </button>
                 <button
                   onClick={() => setShowPresentation(true)}
@@ -2683,6 +2763,73 @@ export const Whiteboard: React.FC<WhiteboardProps> = ({
                   <Check size={20} />
                   Save Current Board as Template
                 </button>
+              )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Learning Hub Modal */}
+      <AnimatePresence>
+        {showLearningHub && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className={cn(
+                "w-full max-w-3xl p-8 rounded-3xl shadow-2xl relative max-h-[90vh] overflow-y-auto",
+                darkMode ? "bg-stone-900 text-white" : "bg-white text-black"
+              )}
+            >
+              <button onClick={() => setShowLearningHub(false)} className="absolute top-4 right-4 p-2 hover:bg-black/5 rounded-full"><X size={20} /></button>
+              <h3 className="text-2xl font-bold mb-4 flex items-center gap-2"><Lightbulb size={28} className="text-amber-400" /> Learning Hub</h3>
+              <p className="mb-4 text-sm opacity-70">Quickly launch interactive lessons and games, share session links, and earn rewards.</p>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
+                <button onClick={() => { handleAddWhiteboardPage(); setShowLearningHub(false); }} className="p-4 rounded-xl bg-slate-100 dark:bg-stone-800 text-left hover:bg-slate-200 dark:hover:bg-stone-700 transition">
+                  <Star size={18} /> Add Whiteboard Page
+                </button>
+                <button onClick={handleShareRoomLink} className="p-4 rounded-xl bg-slate-100 dark:bg-stone-800 text-left hover:bg-slate-200 dark:hover:bg-stone-700 transition">
+                  <Link size={18} /> Copy Join Link
+                </button>
+                <button onClick={handleStartLiveQuiz} className="p-4 rounded-xl bg-slate-100 dark:bg-stone-800 text-left hover:bg-slate-200 dark:hover:bg-stone-700 transition">
+                  <Activity size={18} /> Live Quiz (Auto Poll)
+                </button>
+                <button onClick={handleStartDrawGuess} className="p-4 rounded-xl bg-slate-100 dark:bg-stone-800 text-left hover:bg-slate-200 dark:hover:bg-stone-700 transition">
+                  <Pencil size={18} /> Draw & Guess Game
+                </button>
+                <button onClick={handleSpinWheelQuestion} className="p-4 rounded-xl bg-slate-100 dark:bg-stone-800 text-left hover:bg-slate-200 dark:hover:bg-stone-700 transition">
+                  <Clock size={18} /> Spin-the-Wheel Question
+                </button>
+                <button onClick={handleShowRewards} className="p-4 rounded-xl bg-slate-100 dark:bg-stone-800 text-left hover:bg-slate-200 dark:hover:bg-stone-700 transition">
+                  <CheckCircle2 size={18} /> Rewards (Stars & Badges)
+                </button>
+              </div>
+
+              <div className="p-4 border rounded-xl bg-white/70 dark:bg-stone-900/70">
+                <h4 className="font-bold mb-2">Current Activity</h4>
+                <p>{learningModule === 'quiz' ? 'Live quiz started. Students can answer via Poll modal.' : learningModule === 'drawGuess' ? quizResult : learningModule === 'spinWheel' ? `Spin question: ${spinQuestion}` : learningModule === 'rewards' ? 'Open the rewards panel below.' : 'Select activity above to begin.'}</p>
+              </div>
+
+              {learningModule === 'rewards' && (
+                <div className="mt-4 space-y-2">
+                  <h5 className="text-lg font-bold">Rewards Dashboard</h5>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {Object.keys(studentRewards).length === 0 && <p className="text-sm opacity-60">No rewards yet. Use the actions below to award students.</p>}
+                    {Object.entries(studentRewards).map(([id, data]) => (
+                      <div key={id} className="p-3 rounded-xl border bg-slate-50 dark:bg-stone-800">
+                        <p className="font-bold">{id}</p>
+                        <p>⭐ {data.stars} stars</p>
+                        <p>🏅 {data.badges.join(', ') || 'No badges yet'}</p>
+                        <div className="mt-2 flex gap-2">
+                          <button onClick={() => handleAwardReward(id, 'star')} className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-xs">+ Star</button>
+                          <button onClick={() => handleAwardReward(id, 'badge')} className="px-2 py-1 rounded-lg bg-blue-600 text-white text-xs">+ Badge</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
             </motion.div>
           </div>

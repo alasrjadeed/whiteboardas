@@ -79,6 +79,12 @@ async function startServer() {
 
     socket.on("join-room", ({ roomId, name, role, pin, token }) => {
       console.log('🚪 Join room:', roomId, 'by', name, 'as', role);
+      console.log('   - Socket ID:', socket.id);
+      console.log('   - Room exists:', !!rooms[roomId]);
+      if (rooms[roomId]) {
+        console.log('   - Room teacherId:', rooms[roomId].teacherId);
+        console.log('   - Room students:', Object.keys(rooms[roomId].students));
+      }
 
       // Verify token if provided (for secure rooms)
       if (token) {
@@ -203,7 +209,7 @@ async function startServer() {
         room.teacherId = socket.id;
         room.teacherName = name;
         room.startTime = new Date().toISOString();
-        
+
         // Generate new token and PIN for teacher
         room.token = generateRoomToken({
           roomId,
@@ -212,15 +218,30 @@ async function startServer() {
           expiresAt: room.expiresAt || Date.now() + 7200000
         });
         room.pin = room.pin || generateRoomPIN();
-        
+
         socket.emit("room-state", getRoomState(room));
+        
+        // CRITICAL FIX: Notify teacher about any existing students (for reconnection)
+        for (const studentId in room.students) {
+          const student = room.students[studentId];
+          socket.emit("student-joined", {
+            id: studentId,
+            name: student.name,
+            lines: student.lines || [],
+            joinedAt: room.attendance[studentId]?.joinedAt
+          });
+        }
       } else {
         console.log('🎓 Student joined room:', roomId, 'name:', name);
         room.students[socket.id] = { id: socket.id, name, lines: [], lastActive: new Date().toISOString() };
         socket.emit("room-state", getRoomState(room));
-        
+
         if (room.teacherId) {
           console.log('📢 Notifying teacher about student:', name);
+          console.log('   - Teacher ID:', room.teacherId);
+          console.log('   - Student ID:', socket.id);
+          console.log('   - Emitting student-joined event...');
+          
           io.to(room.teacherId).emit("student-joined", {
             id: socket.id,
             name,
@@ -228,6 +249,8 @@ async function startServer() {
             joinedAt: room.attendance[socket.id]?.joinedAt
           });
           
+          console.log('   ✅ Event emitted, checking if teacher received...');
+
           // Send teacher's current board to the new student
           if (room.teacherLines && room.teacherLines.length > 0) {
             socket.emit('teacher-draw', room.teacherLines);
@@ -235,6 +258,9 @@ async function startServer() {
           }
         } else {
           console.log('⚠️ No teacher in room yet');
+          console.log('   - room.teacherId is:', room.teacherId);
+          console.log('   - Socket ID:', socket.id);
+          console.log('   - Room students:', Object.keys(room.students));
         }
       }
     });
@@ -385,22 +411,30 @@ async function startServer() {
     });
 
     socket.on("draw", ({ roomId, lines }) => {
+      console.log('📥 Server received draw from:', socket.id, 'lines:', lines.length);
+      
       // Update last active time for attendance
       if (rooms[roomId] && rooms[roomId].attendance[socket.id]) {
         rooms[roomId].attendance[socket.id].lastActive = new Date().toISOString();
       }
 
       if (rooms[roomId] && rooms[roomId].students[socket.id]) {
+        console.log('✅ Student found in room, updating lines');
         rooms[roomId].students[socket.id].lines = lines;
         rooms[roomId].students[socket.id].lastActive = new Date().toISOString();
         if (rooms[roomId].teacherId) {
+          console.log('📤 Broadcasting student-update to teacher:', rooms[roomId].teacherId);
           // Send live update ONLY to teacher (not to other students)
           io.to(rooms[roomId].teacherId).emit("student-update", {
             id: socket.id,
             lines,
             lastActive: rooms[roomId].students[socket.id].lastActive
           });
+        } else {
+          console.log('⚠️ No teacher in room yet');
         }
+      } else {
+        console.log('❌ Student NOT found in room students:', Object.keys(rooms[roomId]?.students || {}));
       }
       if (rooms[roomId] && rooms[roomId].teacherId === socket.id) {
         // Store teacher's lines in room state
@@ -601,12 +635,14 @@ async function startServer() {
             isCoTeacher: true
           });
           
-          io.to(room.teacherId).emit("co-teacher-joined", {
-            coTeacherId: socket.id,
-            email: verified.teacherId
-          });
-          
-          console.log(`👨‍🏫 Co-teacher joined: ${verified.teacherId}`);
+          if (room.teacherId && verified.teacherId) {
+            io.to(room.teacherId).emit("co-teacher-joined", {
+              coTeacherId: socket.id,
+              email: verified.teacherId
+            });
+
+            console.log(`👨‍🏫 Co-teacher joined: ${verified.teacherId}`);
+          }
         }
       }
     });
@@ -679,7 +715,7 @@ async function startServer() {
         
         // Extend by duration (in seconds), max allowed by license
         const newExpiration = Math.min(
-          room.expiresAt + (duration * 1000),
+          (room.expiresAt || Date.now()) + (duration * 1000),
           Date.now() + (licenseConfig.maxExpiration * 1000)
         );
         
@@ -737,6 +773,42 @@ async function startServer() {
       }
     });
 
+    // Get assignments list - FIXED event name
+    socket.on("get-assignments", ({ roomId }) => {
+      if (rooms[roomId]) {
+        const assignments = rooms[roomId].assignments || [];
+        socket.emit("assignments-data", { assignments });
+      }
+    });
+
+    // Submit assignment
+    socket.on("submit-assignment", ({ roomId, assignmentId, studentId, studentName, boardSnapshot, submissionTime }) => {
+      if (rooms[roomId]) {
+        const assignment = rooms[roomId].assignments?.find(a => a.id === assignmentId);
+        if (assignment) {
+          if (!assignment.submissions) {
+            assignment.submissions = {};
+          }
+          assignment.submissions[studentId] = {
+            boardSnapshot,
+            submissionTime,
+            studentName
+          };
+          
+          // Notify teacher
+          if (rooms[roomId].teacherId) {
+            io.to(rooms[roomId].teacherId).emit("assignment-submitted", {
+              assignmentId,
+              studentId,
+              studentName
+            });
+          }
+          
+          console.log(`📝 Assignment submitted by ${studentName}`);
+        }
+      }
+    });
+
     // Public chat handler
     socket.on("public-message", ({ roomId, message }) => {
       if (rooms[roomId]) {
@@ -768,12 +840,14 @@ async function startServer() {
           assignment.submissions[submission.studentId] = submission;
           
           // Notify teacher
-          io.to(rooms[roomId].teacherId).emit("assignment-submitted", {
-            assignmentId: submission.assignmentId,
-            studentId: submission.studentId,
-            studentName: submission.studentName,
-            submittedAt: submission.submittedAt
-          });
+          if (rooms[roomId].teacherId) {
+            io.to(rooms[roomId].teacherId).emit("assignment-submitted", {
+              assignmentId: submission.assignmentId,
+              studentId: submission.studentId,
+              studentName: submission.studentName,
+              submittedAt: submission.submittedAt
+            });
+          }
           console.log(`📝 Assignment submitted by ${submission.studentName}`);
         }
       }
@@ -815,18 +889,37 @@ async function startServer() {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
+      base: "/",
     });
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    app.get("*", (req, res) => {
+    // SPA fallback - serve index.html for all non-API routes
+    app.get("*", (req, res, next) => {
+      // Skip API/static routes
+      if (req.path.startsWith("/api") || req.path.includes(".")) {
+        return next();
+      }
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+  });
+
+  // Error handling
+  httpServer.on('error', (err) => {
+    console.error('❌ Server error:', err);
+  });
+
+  process.on('uncaughtException', (err) => {
+    console.error('❌ Uncaught Exception:', err);
+  });
+
+  process.on('unhandledRejection', (reason, promise) => {
+    console.error('❌ Unhandled Rejection at:', promise, 'reason:', reason);
   });
 }
 

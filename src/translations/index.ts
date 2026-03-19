@@ -459,5 +459,6 @@ export const t = (key: string, language: string = 'en'): string => {
 
 // Get current language direction
 export const getDirection = (language: string): 'ltr' | 'rtl' => {
-  return languages[language as keyof typeof languages]?.direction || 'ltr';
+  const dir = languages[language as keyof typeof languages]?.direction;
+  return dir === 'rtl' ? 'rtl' : 'ltr';
 };

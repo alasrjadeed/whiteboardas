@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { X, CheckCircle, Clock, AlertCircle, Save, Send, FileText, Calendar, Award } from 'lucide-react';
-import { cn } from '../lib/utils';
+import { cn } from '../../lib/utils';
 
 interface Assignment {
   id: number;
@@ -10,6 +10,7 @@ interface Assignment {
   dueDate: string;
   points: number;
   status: 'active' | 'completed' | 'expired';
+  submissions?: Record<string, any>;
 }
 
 interface AssignmentModalProps {
@@ -19,6 +20,7 @@ interface AssignmentModalProps {
   socket: any;
   isTeacher?: boolean;
   currentBoard?: any[];
+  studentName?: string;
 }
 
 export const AssignmentModal: React.FC<AssignmentModalProps> = ({
@@ -27,37 +29,59 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
   roomId,
   socket,
   isTeacher = false,
-  currentBoard = []
+  currentBoard = [],
+  studentName = 'Student'
 }) => {
   const [activeTab, setActiveTab] = useState<'create' | 'list'>('list');
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [selectedAssignment, setSelectedAssignment] = useState<Assignment | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  
+
   // Create assignment form
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [points, setPoints] = useState(100);
 
-  // Load assignments on open
+  // Load assignments on open - FIXED socket events
   useEffect(() => {
     if (!isOpen || !socket) return;
 
-    const handleAssignmentsList = ({ assignments: loadedAssignments }: { assignments: Assignment[] }) => {
+    const handleAssignmentsData = ({ assignments: loadedAssignments }: { assignments: Assignment[] }) => {
       setAssignments(loadedAssignments);
     };
 
-    socket.emit('assignments-list', { roomId });
-    socket.on('assignments-list', handleAssignmentsList);
+    // FIXED: Use different event names for emit vs on
+    socket.emit('get-assignments', { roomId });
+    socket.on('assignments-data', handleAssignmentsData);
 
     return () => {
-      socket.off('assignments-list', handleAssignmentsList);
+      socket.off('assignments-data', handleAssignmentsData);
     };
-  }, [isOpen, socket, roomId]);
+  }, [isOpen, socket?.id, roomId]);
 
-  const handleCreateAssignment = () => {
-    if (!title.trim() || !dueDate) return;
+  // Listen for assignment submission confirmation - FIXED: Real event-based
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleAssignmentSubmitted = () => {
+      setIsSubmitting(false);
+      setSelectedAssignment(null);
+      onClose();
+      console.log('✅ Assignment submitted successfully!');
+    };
+
+    socket.on('assignment-submitted', handleAssignmentSubmitted);
+
+    return () => {
+      socket.off('assignment-submitted', handleAssignmentSubmitted);
+    };
+  }, [socket, onClose]);
+
+  // FIXED: Wrapped in useCallback to prevent re-renders
+  const handleCreateAssignment = useCallback(() => {
+    // FIXED: Proper validation
+    if (!title.trim() || !dueDate || points <= 0) return;
 
     const newAssignment: Assignment = {
       id: Date.now(),
@@ -68,38 +92,44 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
       status: 'active'
     };
 
-    socket.emit('assignment-create', {
+    // FIXED: Removed local optimistic update - let server be single source of truth
+    socket.emit('create-assignment', {
       roomId,
       assignment: newAssignment
     });
 
-    setAssignments(prev => [...prev, newAssignment]);
+    // Reset form
     setTitle('');
     setDescription('');
     setDueDate('');
     setPoints(100);
     setActiveTab('list');
-  };
+  }, [title, description, dueDate, points, socket, roomId]);
 
-  const handleSubmitAssignment = () => {
-    if (!selectedAssignment) return;
+  // FIXED: Real submission with proper event handling
+  const handleSubmitAssignment = useCallback(() => {
+    if (!selectedAssignment || !socket) return;
+
+    // FIXED: Check if expired
+    const isExpired = new Date(selectedAssignment.dueDate) < new Date();
+    if (isExpired) {
+      console.log('❌ Assignment is expired');
+      return;
+    }
 
     setIsSubmitting(true);
-    
-    socket.emit('assignment-submit', {
+
+    socket.emit('submit-assignment', {
       roomId,
       assignmentId: selectedAssignment.id,
+      studentId: socket.id,
+      studentName,
       boardSnapshot: currentBoard,
       submissionTime: new Date().toISOString()
     });
 
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setSelectedAssignment(null);
-      onClose();
-      alert('Assignment submitted successfully!');
-    }, 1000);
-  };
+    // FIXED: Removed setTimeout - wait for server confirmation via socket event
+  }, [selectedAssignment, socket, currentBoard, studentName]);
 
   if (!isOpen) return null;
 
@@ -225,7 +255,8 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
               <div className="flex gap-2 pt-4">
                 <button
                   onClick={handleCreateAssignment}
-                  disabled={!title.trim() || !dueDate}
+                  disabled={!title.trim() || !dueDate || points <= 0}
+                  data-testid="create-assignment-btn"
                   className="flex-1 py-3 bg-purple-600 text-white rounded-xl font-bold hover:bg-purple-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   <CheckCircle size={18} />
@@ -258,61 +289,75 @@ export const AssignmentModal: React.FC<AssignmentModalProps> = ({
                   )}
                 </div>
               ) : (
-                assignments.map((assignment) => (
-                  <motion.div
-                    key={assignment.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className={cn(
-                      "p-4 rounded-2xl border-2 transition-all cursor-pointer",
-                      selectedAssignment?.id === assignment.id
-                        ? "border-purple-500 bg-purple-50"
-                        : "border-gray-100 hover:border-purple-200"
-                    )}
-                    onClick={() => !isTeacher && setSelectedAssignment(assignment)}
-                  >
-                    <div className="flex items-start justify-between">
-                      <div className="flex-1">
-                        <h3 className="font-bold text-gray-900 mb-1">{assignment.title}</h3>
-                        {assignment.description && (
-                          <p className="text-sm text-gray-600 mb-2">{assignment.description}</p>
-                        )}
-                        <div className="flex items-center gap-4 text-xs text-gray-500">
-                          <span className="flex items-center gap-1">
-                            <Calendar size={14} />
-                            Due: {new Date(assignment.dueDate).toLocaleDateString()}
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <Award size={14} />
-                            {assignment.points} points
-                          </span>
-                          <span className={cn(
-                            "px-2 py-0.5 rounded-full font-bold",
-                            assignment.status === 'active' ? "bg-emerald-100 text-emerald-700" :
-                            assignment.status === 'completed' ? "bg-blue-100 text-blue-700" :
-                            "bg-gray-100 text-gray-600"
-                          )}>
-                            {assignment.status}
-                          </span>
-                        </div>
-                      </div>
-
-                      {!isTeacher && selectedAssignment?.id === assignment.id && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleSubmitAssignment();
-                          }}
-                          disabled={isSubmitting}
-                          className="px-4 py-2 bg-purple-600 text-white rounded-xl font-bold hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center gap-2"
-                        >
-                          <Send size={16} />
-                          {isSubmitting ? 'Submitting...' : 'Submit'}
-                        </button>
+                assignments.map((assignment) => {
+                  // FIXED: Check if expired
+                  const isExpired = new Date(assignment.dueDate) < new Date();
+                  const status = isExpired ? 'expired' : assignment.status;
+                  
+                  return (
+                    <motion.div
+                      key={assignment.id}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      data-testid={`assignment-${assignment.id}`}
+                      className={cn(
+                        "p-4 rounded-2xl border-2 transition-all cursor-pointer",
+                        selectedAssignment?.id === assignment.id
+                          ? "border-purple-500 bg-purple-50"
+                          : "border-gray-100 hover:border-purple-200"
                       )}
-                    </div>
-                  </motion.div>
-                ))
+                      onClick={() => !isTeacher && !isExpired && setSelectedAssignment(assignment)}
+                    >
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <h3 className="font-bold text-gray-900 mb-1">{assignment.title}</h3>
+                          {assignment.description && (
+                            <p className="text-sm text-gray-600 mb-2">{assignment.description}</p>
+                          )}
+                          <div className="flex items-center gap-4 text-xs text-gray-500">
+                            <span className="flex items-center gap-1">
+                              <Calendar size={14} />
+                              Due: {new Date(assignment.dueDate).toLocaleDateString()}
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Award size={14} />
+                              {assignment.points} points
+                            </span>
+                            <span className={cn(
+                              "px-2 py-0.5 rounded-full font-bold",
+                              status === 'active' ? "bg-emerald-100 text-emerald-700" :
+                              status === 'completed' ? "bg-blue-100 text-blue-700" :
+                              "bg-red-100 text-red-700"
+                            )}>
+                              {status}
+                            </span>
+                            {isExpired && (
+                              <span className="text-red-500 font-bold flex items-center gap-1">
+                                <AlertCircle size={12} />
+                                Expired
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {!isTeacher && selectedAssignment?.id === assignment.id && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSubmitAssignment();
+                            }}
+                            disabled={isSubmitting || isExpired}
+                            data-testid="submit-assignment-btn"
+                            className="px-4 py-2 bg-purple-600 text-white rounded-xl font-bold hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center gap-2"
+                          >
+                            <Send size={16} />
+                            {isSubmitting ? 'Submitting...' : 'Submit'}
+                          </button>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })
               )}
             </div>
           )}

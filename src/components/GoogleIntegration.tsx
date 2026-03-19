@@ -36,12 +36,19 @@ export const GoogleIntegration: React.FC<GoogleIntegrationProps> = ({
 
   // Initialize Google APIs
   useEffect(() => {
+    // Skip if no API key configured
+    const env = (import.meta as any).env;
+    if (!env.VITE_GOOGLE_API_KEY) {
+      console.log('ℹ️ Google API key not configured - skipping initialization');
+      return;
+    }
+
     const loadGoogleAPIs = () => {
       if ((window as any).gapi) {
         (window as any).gapi.load('client', async () => {
           try {
             await (window as any).gapi.client.init({
-              apiKey: 'YOUR_API_KEY',
+              apiKey: env.VITE_GOOGLE_API_KEY,
               discoveryDocs: [
                 'https://www.googleapis.com/discovery/v1/apis/classroom/v1/rest'
               ],

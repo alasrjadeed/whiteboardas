@@ -6,16 +6,18 @@ import {defineConfig, loadEnv} from 'vite';
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
   return {
-    base: './',
+    base: '/',
     plugins: [react(), tailwindcss()],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
       global: 'window',
+      'process.env': {},
     },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
-        events: 'events',
+        util: 'util/',
+        buffer: 'buffer/',
       },
     },
     optimizeDeps: {
@@ -24,7 +26,7 @@ export default defineConfig(({mode}) => {
           global: 'globalThis',
         },
       },
-      include: ['simple-peer', 'events'],
+      include: ['simple-peer', 'events', 'util', 'buffer'],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

@@ -7,7 +7,7 @@ import {
   Grid3X3, Ruler, Compass, Sigma, Calculator, StickyNote,
   Minimize2, Maximize2, X, Check, Plus, Minus
 } from 'lucide-react';
-import { cn } from '../lib/utils';
+import { cn } from '../../lib/utils';
 
 interface StudentWhiteboardProps {
   roomId: string;
@@ -122,13 +122,14 @@ export const StudentWhiteboard: React.FC<StudentWhiteboardProps> = ({
   const handleMouseUp = () => {
     if (!isDrawing) return;
     setIsDrawing(false);
-    
+
     // Save to history
     setHistory(prev => [...prev, [...lines]]);
     setRedoStack([]);
-    
-    // Sync to server
+
+    // Sync to server with debug
     if (socket) {
+      console.log('📤 Student emitting draw:', lines.length, 'lines');
       socket.emit('draw', {
         roomId,
         lines

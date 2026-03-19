@@ -32,18 +32,18 @@ export const usePWA = () => {
     };
   }, []);
 
-  // Register service worker
+  // Unregister service worker to avoid caching issues
   useEffect(() => {
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker
-          .register('/sw.js')
-          .then((registration) => {
-            console.log('✅ Service Worker registered:', registration.scope);
-          })
-          .catch((error) => {
-            console.log('❌ Service Worker registration failed:', error);
-          });
+        navigator.serviceWorker.getRegistrations().then((registrations) => {
+          for (const registration of registrations) {
+            registration.unregister();
+            console.log('✅ Service Worker unregistered:', registration.scope);
+          }
+        }).catch((error) => {
+          console.log('❌ Service Worker unregister failed:', error);
+        });
       });
     }
   }, []);

@@ -101,6 +101,7 @@ interface VerticalToolbarProps {
   onShowPoll?: () => void;
   onShowVideo?: () => void;
   onShowStatus?: () => void;
+  onShowLearningHub?: () => void;
   isRecording?: boolean;
   setIsRecording?: (recording: boolean) => void;
   students?: Record<string, any>;
@@ -126,7 +127,7 @@ export const VerticalToolbar: React.FC<VerticalToolbarProps> = ({
   onUndo, onRedo, onClear, onDownload,
   isTeacher, isLocked, onToggleLock, onPushBoard, onClearAll, hideNames, onTogglePrivacy,
   darkMode, onToggleDarkMode, onShowQR, waitingCount, onShowWaiting,
-  onShowTemplates, onShowNotes, onShowPoll, onShowVideo, onShowStatus,
+  onShowTemplates, onShowNotes, onShowPoll, onShowVideo, onShowStatus, onShowLearningHub,
   isRecording, setIsRecording, students, onShowBreakout
 }) => {
   const [expandedCategory, setExpandedCategory] = useState<string | null>('drawing');
@@ -195,6 +196,7 @@ export const VerticalToolbar: React.FC<VerticalToolbarProps> = ({
     { id: 'notes', name: 'Shared Notes', icon: FileText, onClick: onShowNotes },
     { id: 'poll', name: 'Create Poll', icon: BarChart2, onClick: onShowPoll },
     { id: 'video', name: 'Share Video', icon: Youtube, onClick: onShowVideo },
+    { id: 'learning', name: 'Learning Hub', icon: Lightbulb, onClick: onShowLearningHub },
     { id: 'status', name: 'Set Status', icon: Smile, onClick: onShowStatus },
   ];
 

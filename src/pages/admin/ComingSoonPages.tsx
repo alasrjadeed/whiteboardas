@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Rocket, Clock, Bell, X, Palette, Grid3X3, Download, Moon, Sun, Monitor, Type, Wand2, Library, Target } from 'lucide-react';
+import { Rocket, Clock, Bell, X, Palette, Grid3X3, Download, Moon, Sun, Monitor, Type, Wand2, Library, Target, User as UserIcon, Users as UsersIcon, Calendar as CalendarIcon, Building as BuildingIcon, Settings as SettingsIcon, FileText as FileTextIcon, History as HistoryIcon, Award as AwardIcon, TrendingUp as TrendingUpIcon, Cloud as CloudIcon, Folder as FolderIcon, Home as HomeIcon } from 'lucide-react';
 import { AdminLayout } from '../../components/admin/AdminLayout';
 import { cn } from '../../lib/utils';
 
@@ -161,9 +161,9 @@ export const Students = () => <ComingSoonPage
   description="Dedicated student management page with profiles and progress tracking"
   icon="👨‍🎓"
   features={[
-    { name: 'Student Profiles', description: 'View and manage student information', icon: User },
-    { name: 'Progress Tracking', description: 'Track individual student progress', icon: TrendingUp },
-    { name: 'Performance', description: 'View performance analytics', icon: Award },
+    { name: 'Student Profiles', description: 'View and manage student information', icon: UserIcon },
+    { name: 'Progress Tracking', description: 'Track individual student progress', icon: TrendingUpIcon },
+    { name: 'Performance', description: 'View performance analytics', icon: AwardIcon },
   ]}
 />;
 
@@ -172,9 +172,9 @@ export const Teachers = () => <ComingSoonPage
   description="Teacher profiles and performance metrics"
   icon="👨‍🏫"
   features={[
-    { name: 'Teacher Profiles', description: 'Manage teacher information', icon: User },
-    { name: 'Performance', description: 'Track teaching performance', icon: TrendingUp },
-    { name: 'Scheduling', description: 'Manage class schedules', icon: Calendar },
+    { name: 'Teacher Profiles', description: 'Manage teacher information', icon: UserIcon },
+    { name: 'Performance', description: 'Track teaching performance', icon: TrendingUpIcon },
+    { name: 'Scheduling', description: 'Manage class schedules', icon: CalendarIcon },
   ]}
 />;
 
@@ -183,9 +183,9 @@ export const Schools = () => <ComingSoonPage
   description="School accounts and bulk licensing management"
   icon="🏫"
   features={[
-    { name: 'School Accounts', description: 'Manage school accounts', icon: Building },
-    { name: 'Bulk Licensing', description: 'Manage bulk licenses', icon: Users },
-    { name: 'Admin Panel', description: 'School admin dashboard', icon: Settings },
+    { name: 'School Accounts', description: 'Manage school accounts', icon: BuildingIcon },
+    { name: 'Bulk Licensing', description: 'Manage bulk licenses', icon: UsersIcon },
+    { name: 'Admin Panel', description: 'School admin dashboard', icon: SettingsIcon },
   ]}
 />;
 
@@ -194,9 +194,9 @@ export const Storage = () => <ComingSoonPage
   description="File management and storage usage with canvas customization"
   icon="💾"
   features={[
-    { name: 'File Management', description: 'Organize and manage files', icon: Folder },
-    { name: 'Usage Stats', description: 'Track storage usage', icon: PieChart },
-    { name: 'Cloud Sync', description: 'Optional cloud backup', icon: Cloud },
+    { name: 'File Management', description: 'Organize and manage files', icon: FolderIcon },
+    { name: 'Usage Stats', description: 'Track storage usage', icon: TrendingUpIcon },
+    { name: 'Cloud Sync', description: 'Optional cloud backup', icon: CloudIcon },
   ]}
 />;
 

@@ -73,17 +73,31 @@ function AppContent() {
   const [viewingStudentId, setViewingStudentId] = useState<string | null>(null);
   const [viewingStudentBoard, setViewingStudentBoard] = useState<any[]>([]);
 
-  // Initialize socket connection ONCE
+  // Initialize socket connection ONCE (persists across navigation)
   useEffect(() => {
+    // Prevent duplicate socket connections
+    if (socketRef.current) {
+      return;
+    }
+
     const newSocket = io();
     socketRef.current = newSocket;
     setSocket(newSocket);
 
-    console.log('✅ Socket connected:', newSocket.id);
+    // Log connection when actually connected
+    newSocket.on('connect', () => {
+      console.log('✅ Socket connected:', newSocket.id);
+    });
 
+    newSocket.on('connect_error', (error) => {
+      console.error('❌ Socket connection error:', error.message);
+    });
+
+    // Room state listener
     newSocket.on('room-state', ({ students, waiting, isLocked, hideNames, teacherName, teacherId, assignments, presentations, teacherLines }) => {
-      console.log('📊 Received room state:', { students, waiting, teacherId });
-      setStudents(students);
+      console.log('📊 Received room-state:', { students, waiting, teacherId, socketId: newSocket.id });
+      // Merge students from room-state with existing (don't overwrite)
+      setStudents(prev => ({ ...prev, ...students }));
       setWaiting(waiting || {});
       setIsLocked(isLocked);
       setHideNames(hideNames);
@@ -93,7 +107,6 @@ function AppContent() {
       // If student receives teacher's lines, pass to whiteboard
       if (role === 'student' && teacherLines && teacherLines.length > 0) {
         console.log('👨‍🏫 Received teacher lines:', teacherLines.length, 'lines');
-        // Lines will be set in Whiteboard component via socket
       }
       // Load assignments and presentations if provided
       if (assignments && assignments.length > 0) {
@@ -138,16 +151,17 @@ function AppContent() {
     newSocket.on('student-update', ({ id, lines, lastActive }: { id: string, lines: any[], lastActive?: string }) => {
       console.log('📝 Student update from:', id, 'lines:', lines.length);
       setStudents(prev => {
-        const updated = { 
-          ...prev, 
-          [id]: { 
-            ...(prev[id] || {}),  // ✅ Prevent crash if student not in state yet
+        const updated = {
+          ...prev,
+          [id]: {
+            ...(prev[id] || {}),
             id,
             lines,
             lastActive: lastActive || new Date().toISOString()
-          } 
+          }
         };
         console.log('📊 Updated students:', Object.keys(updated).length, 'students');
+        console.log('📊 Student', id, 'now has', updated[id].lines.length, 'lines');
         return updated;
       });
     });
@@ -212,16 +226,8 @@ function AppContent() {
       navigate('/join-session');
     });
 
-    return () => {
-      console.log('🔌 Disconnecting socket...');
-      newSocket.off('attendance-report');
-      newSocket.off('student-board-live');
-      newSocket.off('assignment-created');
-      newSocket.off('public-message');
-      newSocket.off('presentation-uploaded');
-      newSocket.disconnect();
-    };
-  }, [navigate]);
+    // NO cleanup - socket persists across navigation!
+  }, []);
 
   // Join room when socket is ready and we have room info
   useEffect(() => {

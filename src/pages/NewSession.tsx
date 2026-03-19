@@ -55,19 +55,11 @@ export const NewSession: React.FC<NewSessionProps> = ({ name, setName, onCreateR
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => {
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
-      exitFullscreen();
     };
   }, []);
 
-  // Auto-enter fullscreen on mount
-  useEffect(() => {
-    if (!document.fullscreenElement) {
-      toggleFullscreen();
-    }
-    return () => {
-      exitFullscreen();
-    };
-  }, []);
+  // REMOVED: Auto-enter fullscreen on mount (causes browser error)
+  // Fullscreen now only triggered by user click button
 
   return (
     <>

@@ -1,3 +1,4 @@
+// @ts-ignore - jsonwebtoken is CommonJS module
 import jwt from 'jsonwebtoken';
 import { nanoid } from 'nanoid';
 

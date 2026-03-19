@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, Filter, Plus, Edit2, Trash2, Eye, Lock, Unlock, Video, Users, Calendar, Clock, MoreVertical, X, Room } from 'lucide-react';
+import { Search, Filter, Plus, Edit2, Trash2, Eye, Lock, Unlock, Video, Users, Calendar, Clock, MoreVertical, X, Home } from 'lucide-react';
 import { AdminLayout } from '../../components/admin/AdminLayout';
 
 const initialRooms = [
